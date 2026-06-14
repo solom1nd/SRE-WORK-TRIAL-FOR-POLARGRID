@@ -32,6 +32,8 @@ The solution includes:
 - local run instructions
 - operator documentation
 
+The design is intentionally simple and local-first. It demonstrates consistent multi-location deployment, safe rollout, observability, and rollback workflows without requiring cloud infrastructure, GPUs, or specialized hardware.
+
 ## Architecture
 
 ### Service design
@@ -79,6 +81,13 @@ Prometheus scrapes all five service instances and collects:
 - deployment version information
 
 Grafana visualizes those metrics in a single local dashboard.
+
+Important distinction:
+
+- `up` in Prometheus means the target is scrapeable
+- readiness indicates whether the location should receive traffic
+
+A degraded location may still appear `up=1` if `/metrics` is still reachable, while also being `not ready` and showing elevated latency or errors. This models a realistic case where a process is still alive but should be isolated operationally.
 
 ### Rollout and rollback model
 
@@ -147,13 +156,13 @@ sre-work-trial/
 
 ## Setup
 
-Build the local stack:
+Build and start the local stack:
 
 ```bash
 make setup
 ```
 
-## Deploy
+## Deployment
 
 ### Deploy all locations at the same version
 
@@ -186,11 +195,45 @@ curl -X POST http://localhost:8001/infer \
 curl http://localhost:8001/metrics | head
 ```
 
+### Location-to-port mapping
+
+- vancouver → `8001`
+- toronto → `8002`
+- london → `8003`
+- frankfurt → `8004`
+- singapore → `8005`
+
 ## Monitoring
 
 ### Prometheus
 
 - URL: `http://localhost:9090`
+
+Useful queries:
+
+```promql
+up
+```
+
+```promql
+service_readiness
+```
+
+```promql
+rate(inference_errors_total[1m])
+```
+
+```promql
+histogram_quantile(0.95, sum by (le, location) (rate(inference_request_duration_seconds_bucket[1m])))
+```
+
+```promql
+simulated_gpu_utilization_percent
+```
+
+```promql
+deployment_info
+```
 
 ### Grafana
 
@@ -230,29 +273,40 @@ This modifies Frankfurt’s config to simulate:
 make recover LOCATION=frankfurt
 ```
 
+### Notes on interpretation
+
+In degraded mode, the location may still appear `up` in Prometheus if the metrics endpoint is still scrapeable. The important operational signals are readiness, latency, error rate, and simulated resource pressure.
+
 ## Safe rollout workflow
 
-A safe rollout is performed incrementally.
+This submission uses a one-location canary rollout model.
 
-### Example
+A new version is first deployed to a single location, validated, and then either promoted to additional locations or rolled back.
+
+### Example canary rollout
 
 1. Deploy the new version to Vancouver:
+
    ```bash
    make deploy LOCATION=vancouver VERSION=v1.1.0
    ```
 
-2. Validate:
+2. Validate the canary:
    - `/readyz` returns success
+   - inference requests still succeed
    - latency remains acceptable
    - error rate remains acceptable
-   - resource metrics remain normal
+   - simulated resource metrics remain normal
+   - `deployment_info` shows Vancouver on the new version
 
-3. Promote to Toronto:
+3. Promote only if healthy:
    ```bash
    make deploy LOCATION=toronto VERSION=v1.1.0
    ```
 
-4. Continue rollout only after the canary location remains healthy.
+4. Continue rollout incrementally only after the canary remains healthy.
+
+This prevents a bad release from propagating globally.
 
 ## Rollback
 
@@ -262,7 +316,7 @@ Rollback one location:
 make rollback LOCATION=vancouver
 ```
 
-This restores the version stored in `configs/state/vancouver.previous`.
+This restores the version stored in `configs/state/vancouver.previous` and recreates only that location.
 
 ## Teardown
 
@@ -287,7 +341,7 @@ make teardown
 - Docker Compose instead of a cluster orchestrator
 - local state files instead of a deployment controller
 - simulated GPU metrics instead of real hardware telemetry
-- location-based rollout instead of weighted traffic shifting
+- location-based canary rollout instead of weighted traffic shifting
 
 ### Production changes
 
@@ -297,5 +351,6 @@ In production, I would likely replace:
 - local env files with Git-managed deployment configuration
 - manual validation with alerts and rollout policy gates
 - local rollback scripts with controller-driven deployment history
+- location-level canarying with traffic-weighted rollout controls
 
 The local design keeps the operational workflows executable while remaining simple and easy to review.
