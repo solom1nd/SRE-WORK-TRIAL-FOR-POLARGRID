@@ -1,0 +1,47 @@
+
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+
+scrape_configs:
+  - job_name: inference-vancouver
+    static_configs:
+      - targets: ["inference-vancouver:8000"]
+
+
+scrape_configs:
+  - job_name: inference-toronto
+    static_configs:
+      - targets: ["inference-toronto:8000"]
+
+
+scrape_configs:
+  - job_name: inference-london
+    static_configs:
+      - targets: ["inference-london:8000"]
+
+
+scrape_configs:
+  - job_name: inference-frankfurt
+    static_configs:
+      - targets: ["inference-frankfurt:8000"]
+
+
+scrape_configs:
+  - job_name: inference-singapore
+    static_configs:
+      - targets: ["inference-singapore:8000"]
+
+
+
+
+
+
+
+
+
+
+
+
+
